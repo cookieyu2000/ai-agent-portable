@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import argparse
+from contextlib import ExitStack
 import hashlib
 import json
 import os
@@ -23,7 +24,7 @@ from pathlib import Path, PurePosixPath
 REPOSITORY_ROOT = Path(__file__).resolve().parents[1]
 
 
-class InstallError(Exception):
+class InstallError(ValueError):
     """A refused or unsuccessful installation."""
 
 
@@ -131,14 +132,23 @@ def git(*arguments: str) -> str:
     return result.stdout.strip()
 
 
-def verify_checkout(path: Path, package: dict) -> None:
+def verify_checkout(path: Path, package: dict, *, local_graphify: bool = False) -> None:
     check_path(path)
     if not (path / ".git").is_dir() or is_link(path / ".git"):
         raise InstallError(f"source is not an ordinary Git checkout: {path}")
     actual = git("-C", str(path), "rev-parse", "HEAD")
     if actual != package["commit"]:
         raise InstallError(f"source pin mismatch at {path}: {actual}; expected {package['commit']}; not changing it")
-    if git("-C", str(path), "status", "--porcelain", "--untracked-files=all", "--ignored"):
+    status = ["-C", str(path), "status", "--porcelain"]
+    if local_graphify:
+        # The CLI is built from Git objects. Only the skill bundles and license
+        # files are copied from this working tree. Allow caches elsewhere.
+        bundles = [f"graphify/skills/{platform}/references" for platform in ("claude", "codex", "windows")]
+        modified = git(*status, "--untracked-files=no") or git(
+            *status, "--untracked-files=all", "--ignored", "--", *bundles, *package["license_files"])
+    else:
+        modified = git(*status, "--untracked-files=all", "--ignored")
+    if modified:
         raise InstallError(f"source checkout is dirty; refusing modified or extra files: {path}")
     for name in package["license_files"]:
         license_path = path / name
@@ -188,11 +198,12 @@ def load_packages(path: Path, requested: str) -> dict:
     manifest = json.loads(path.read_text(encoding="utf-8"))
     if manifest.get("schema_version") != 1:
         raise InstallError("unsupported optional manifest schema_version")
-    selected = ("hallmark", "codync") if requested == "all" else (requested,)
+    selected = manifest["packages"] if requested == "all" else (requested,)
+    kinds = {"hallmark": "skill", "codync": "runtime", "graphify": "cli-and-skill"}
     packages = {}
     for name in selected:
         package = manifest["packages"][name]
-        if package.get("kind") != ("skill" if name == "hallmark" else "runtime"):
+        if name not in kinds or package.get("kind") != kinds[name]:
             raise InstallError(f"unexpected package kind: {name}")
         if not re.fullmatch(r"[0-9a-f]{40}", package.get("commit", "")):
             raise InstallError(f"invalid source commit: {name}")
@@ -206,6 +217,9 @@ def load_packages(path: Path, requested: str) -> dict:
             relative_path(package["skill_path"])
             if package.get("skill_name") != "hallmark":
                 raise InstallError("unexpected Hallmark skill_name")
+        elif name == "graphify":
+            if not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", package.get("version", "")):
+                raise InstallError("invalid Graphify version")
         else:
             if not re.fullmatch(r"v?[0-9][A-Za-z0-9._-]*", package.get("version", "")):
                 raise InstallError("invalid Codync version")
@@ -300,13 +314,16 @@ def stage_runtime(package: dict, source: Path, temporary: Path) -> Path:
 
 def parse_arguments(argv: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--package", choices=("hallmark", "codync", "all"), default="all")
+    parser.add_argument("--package", choices=("hallmark", "codync", "graphify", "all"), default="all")
     parser.add_argument("--target", choices=("codex", "claude", "both"), default="codex")
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--apply", action="store_true", help="Download and install; does not start agents or services.")
     mode.add_argument("--dry-run", action="store_true", help="Preview only (default); no network or filesystem changes.")
     parser.add_argument("--source-root", type=Path, default=Path(os.environ.get("AI_AGENT_SOURCE_ROOT", Path.home() / "src" / "ai-agent-sources")))
     parser.add_argument("--runtime-root", type=Path, default=Path.home() / ".local" / "share" / "ai-agent-portable" / "runtimes")
+    parser.add_argument("--graphify-source", type=Path, help="Use an existing clean checkout at the pinned Graphify commit.")
+    parser.add_argument("--graphify-python", default=sys.executable, help="Python 3.11.5–3.14 used to create the Graphify venv.")
+    parser.add_argument("--bin-dir", type=Path, default=Path.home() / ".local" / "bin", help="Directory for the Graphify command.")
     parser.add_argument("--codex-home", type=Path, default=Path(os.environ.get("CODEX_HOME", Path.home() / ".codex")))
     parser.add_argument("--claude-home", type=Path, default=Path(os.environ.get("CLAUDE_CONFIG_DIR", Path.home() / ".claude")))
     parser.add_argument("--manifest", type=Path, default=REPOSITORY_ROOT / "manifests" / "optional-sources.json")
@@ -321,7 +338,8 @@ def run(arguments: argparse.Namespace) -> None:
     homes = {"codex": absolute(arguments.codex_home), "claude": absolute(arguments.claude_home)}
     # Reject every used location before acquiring sources or creating directories.
     # Resolve links here as well: a path outside the checkout can point into it.
-    check_outside_repository(source_root)
+    if set(packages) != {"graphify"} or not arguments.graphify_source:
+        check_outside_repository(source_root)
     if "hallmark" in packages:
         package = packages["hallmark"]
         for agent in targets:
@@ -330,11 +348,29 @@ def run(arguments: argparse.Namespace) -> None:
                 check_outside_repository(homes[agent] / "licenses" / "hallmark" / package["commit"] / license_name)
     if "codync" in packages:
         check_outside_repository(runtime_root / "codync" / packages["codync"]["version"])
+    if "graphify" in packages:
+        from graphify_runtime import ensure_runtime
+        from graphify_skills import ensure_skills
+
+        graphify = packages["graphify"]
+        selected_homes = {agent: homes[agent] for agent in targets}
+        bin_dir = absolute(arguments.bin_dir)
+        for path in (runtime_root / "graphify" / graphify["commit"], bin_dir):
+            check_outside_repository(path)
+            check_path(path)
+        for home in selected_homes.values():
+            check_outside_repository(home / "skills" / "graphify")
+            check_outside_repository(home / "licenses" / "graphify" / graphify["commit"])
+        runtime_args = (graphify["commit"], graphify["version"], runtime_root, bin_dir, arguments.graphify_python)
     copies = []
     sources = {}
     for name, package in packages.items():
-        sources[name] = checkout_source(source_root, name, package, arguments.apply)
-        source = sources[name]
+        if name == "graphify" and arguments.graphify_source:
+            source = absolute(arguments.graphify_source)
+            verify_checkout(source, package, local_graphify=True)
+        else:
+            source = checkout_source(source_root, name, package, arguments.apply)
+        sources[name] = source
         source_display = source_root / f"{name}-{package['commit']}"
         if name == "hallmark":
             for agent in targets:
@@ -346,6 +382,9 @@ def run(arguments: argparse.Namespace) -> None:
                     copies.append((origin, destination))
                     if not arguments.apply:
                         print(f"[dry-run] copy {source_display / relative} -> {destination}")
+        elif name == "graphify":
+            ensure_skills(source, graphify, selected_homes, apply=False)
+            ensure_runtime(source, *runtime_args, apply=False)
         else:
             destination = runtime_root / name / package["version"]
             check_path(destination)
@@ -359,21 +398,22 @@ def run(arguments: argparse.Namespace) -> None:
                 print(f"[dry-run] download and verify SHA256 {asset['sha256']}: {asset['url']}")
                 print(f"[dry-run] compare/copy executable, licenses and source.json -> {destination}")
     if arguments.apply:
-        if "codync" in packages:
-            runtime_root.mkdir(parents=True, exist_ok=True)
-            with tempfile.TemporaryDirectory(prefix=".codync-", dir=runtime_root) as temporary:
+        with ExitStack() as staging:
+            if "codync" in packages:
+                runtime_root.mkdir(parents=True, exist_ok=True)
+                temporary = staging.enter_context(tempfile.TemporaryDirectory(prefix=".codync-", dir=runtime_root))
                 package = packages["codync"]
                 staged = stage_runtime(package, sources["codync"], Path(temporary))
                 destination = runtime_root / "codync" / package["version"]
                 check_destination(staged, destination)
-                # No skills are installed until all targets and runtime contents pass.
-                for source, target in copies:
-                    install_copy(source, target)
-                install_copy(staged, destination)
-        else:
+                copies.append((staged, destination))
+            if "graphify" in packages:
+                source = sources["graphify"]
+                ensure_runtime(source, *runtime_args, apply=True)
+                ensure_skills(source, graphify, selected_homes, apply=True)
             for source, destination in copies:
                 install_copy(source, destination)
-    print(f"complete: optional {arguments.package} ({'apply' if arguments.apply else 'dry-run'}); no runtime or service started")
+    print(f"complete: optional {arguments.package} ({'apply' if arguments.apply else 'dry-run'})")
 
 
 def main(argv: list[str] | None = None) -> int:

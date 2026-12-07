@@ -5,14 +5,19 @@ import io
 import json
 import os
 import subprocess
+import sys
 import tarfile
 import tempfile
 import unittest
 from pathlib import Path
 from unittest import mock
+from urllib.parse import urlsplit
+from urllib.request import url2pathname
 
 
 REPOSITORY_ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(REPOSITORY_ROOT / "scripts"))
+import graphify_runtime
 SPEC = importlib.util.spec_from_file_location("install_optional", REPOSITORY_ROOT / "scripts" / "install_optional.py")
 installer = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(installer)
@@ -316,13 +321,51 @@ class OptionalInstallerTest(unittest.TestCase):
         self.assertEqual(self.manifest["packages"]["hallmark"]["commit"], fetch[-1])
         self.assertEqual(self.manifest["packages"]["hallmark"]["commit"], self.git(source, "rev-parse", "HEAD"))
 
+    def test_graphify_builds_the_committed_tree_from_a_shallow_source(self):
+        origin = self.source("hallmark")
+        shallow = self.root / "shallow"
+        subprocess.run(["git", "clone", "-q", "--depth=1", origin.as_uri(), str(shallow)], check=True)
+        self.assertEqual("true", self.git(shallow, "rev-parse", "--is-shallow-repository"))
+        commit = self.git(shallow, "rev-parse", "HEAD")
+        (shallow / "untracked.txt").touch()
+        run = graphify_runtime._run
+
+        def inspect_install(command):
+            if command[0] == "git":
+                return run(command)
+            self.assertIn("install", command)
+            url = urlsplit(command[-1].removeprefix("graphifyy @ "))
+            self.assertEqual("file", url.scheme)
+            archive = Path(url2pathname(url.path))
+            self.assertEqual("sha256=" + installer.file_digest(archive), url.fragment)
+            with tarfile.open(archive) as bundle:
+                self.assertIn("graphifyy-1.0.0/LICENSE", bundle.getnames())
+                self.assertNotIn("graphifyy-1.0.0/untracked.txt", bundle.getnames())
+
+        self.runtime_root.mkdir()
+        with mock.patch.object(graphify_runtime, "_run", side_effect=inspect_install):
+            graphify_runtime._install_package(shallow, self.runtime_root, Path(sys.executable), commit, "1.0.0")
+        receipt = json.loads((self.runtime_root / "graphify-source.json").read_text())
+        self.assertEqual(commit, receipt["commit"])
+
+    def test_graphify_refuses_unrelated_existing_command_before_creating_venv(self):
+        bindir = self.root / "bin"
+        bindir.mkdir()
+        command = bindir / ("graphify.exe" if os.name == "nt" else "graphify")
+        command.write_bytes(b"user command")
+        with self.assertRaisesRegex(ValueError, "refusing to overwrite"):
+            graphify_runtime.ensure_runtime(None, "a" * 40, "1.0.0", self.runtime_root, bindir, sys.executable, True)
+        self.assertEqual(b"user command", command.read_bytes())
+        self.assertFalse(self.runtime_root.exists())
+
     def test_repository_manifest_validates_all_published_platforms(self):
         manifest_path = REPOSITORY_ROOT / "manifests" / "optional-sources.json"
         manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
-        self.assertEqual({"hallmark", "codync"}, set(manifest["packages"]))
+        published = {"hallmark", "codync", "graphify"}
+        self.assertEqual(published, set(manifest["packages"]))
         for key, asset in manifest["packages"]["codync"]["assets"].items():
             with self.subTest(platform=key), mock.patch.object(installer, "platform_key", return_value=key):
-                self.assertEqual({"hallmark", "codync"}, set(installer.load_packages(manifest_path, "all")))
+                self.assertEqual(published, set(installer.load_packages(manifest_path, "all")))
                 self.assertRegex(asset["sha256"], r"^[0-9a-f]{64}$")
 
     def test_old_python_reports_clear_requirement(self):

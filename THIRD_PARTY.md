@@ -13,6 +13,7 @@
 | `NVIDIA/skills` | 文件／skills：CC-BY-4.0；source code：Apache-2.0；保留各 skill 或檔案的個別授權通知 |
 | `Nutlope/hallmark`（預設完整安裝） | MIT；固定來源與完整 skill 目錄，複本附帶根 LICENSE；圖片仍依個別 CC／Public Domain 通知使用 |
 | `leepokai/Codync`（選配） | Apache-2.0；固定 release archive SHA256，host binary 附帶固定來源 LICENSE 與來源記錄 |
+| `Graphify-Labs/graphify`（選配） | CLI 與平台專用 skill 取自 [0.9.127 的固定 commit](https://github.com/Graphify-Labs/graphify/tree/da1245e367935c31d41d6ec99d9d9b6f6f213134)。各 agent 保存 `LICENSE`（Apache-2.0）、`LICENSE-MIT` 與 `NOTICE`；較早貢獻的 MIT 條款見[上游聲明](https://github.com/Graphify-Labs/graphify/blob/da1245e367935c31d41d6ec99d9d9b6f6f213134/NOTICE)。 |
 
 Hallmark 與選配 Codync 的版本由共用的 [optional-sources.json](./manifests/optional-sources.json) 管理：
 Hallmark 2.0.0 固定於 [`407fa689f4a276f2fd389208d271d0fef08f5058`](https://github.com/Nutlope/hallmark/tree/407fa689f4a276f2fd389208d271d0fef08f5058)，

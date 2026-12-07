@@ -6,6 +6,8 @@
 
 完整安裝已包含 **Hallmark 網頁設計技能**；Codex 與 Claude Code 各安裝下方 **445 個 portable skills**。Hallmark 的設計與瀏覽器驗證見[使用指南](./docs/hallmark.md)。**Codync 手機辦公／進度／排程**仍是獨立的[選配工具](./docs/optional-integrations.md)，不計入 skills，也不會隨完整安裝下載或啟動。需要時另行安裝，再依 [Codync 指南](./docs/codync.md)啟用服務、配對手機及設定 `Asia/Taipei` 排程。
 
+需要用 Claude Code 或 Codex 查詢程式碼知識圖譜時，可另外安裝 **Graphify**。兩個 agent 各有對應的 skill，共用同一個 CLI。[Graphify 安裝與使用](./docs/optional-integrations.md#graphify)
+
 目前固定的 portable 清單為 **445 個不重複 skills**：
 
 | 來源 | 數量 | 安裝清單／來源 citation |
@@ -30,7 +32,7 @@
 - [Linux／WSL：完整安裝到 Codex](#linux-wsl)
 - [macOS：完整安裝到 Codex](#macos)
 - [其他安裝組合與自訂位置](#options)
-- [Hallmark 獨立補裝與 Codync 選配安裝](./docs/optional-integrations.md)
+- [Hallmark 補裝、Graphify 與 Codync 選配安裝](./docs/optional-integrations.md)
 - [安裝後驗證與 Codex 載入位置](#verification)
 - [NVIDIA 優先規則](#nvidia-first)
 - [更新、重跑與衝突處理](#maintenance)
@@ -232,6 +234,7 @@ bash --version
 | Codex 全部 445，略過 Hugging Face plugin | `./install-codex.sh --skip-hugging-face --dry-run` | `./install-codex.sh --skip-hugging-face --apply` |
 | Claude Code 全部 445 | `./install-claude.sh --dry-run` | `./install-claude.sh --apply` |
 | Codex 與 Claude Code | `./install-all.sh --dry-run` | `./install-all.sh --apply` |
+| Graphify CLI 與兩個 agent 的 Graphify skill | `./install-optional.sh --package graphify --target both` | `./install-optional.sh --package graphify --target both --apply` |
 | Codex 28 個通用 skills（含 Hallmark） | `./install-codex.sh --without-nvidia --dry-run` | `./install-codex.sh --without-nvidia --apply` |
 | 只裝 Codex 的 NVIDIA 417 | `bash ./install-nvidia.sh --target codex --dry-run` | `bash ./install-nvidia.sh --target codex --apply` |
 | 兩個 agent 只裝 NVIDIA | `bash ./install-nvidia.sh --target both --dry-run` | `bash ./install-nvidia.sh --target both --apply` |
@@ -443,7 +446,7 @@ PYTHON_COMMAND=python ./list-skills.sh --platform codex
 
 NVIDIA／agent-skills／i-have-adhd 的來源版本由 [sources.tsv](./manifests/sources.tsv) 管理；逐項 citation 使用固定 SHA，不使用浮動 `main`：
 
-預設安裝的 Hallmark 2.0.0 與選配 Codync 2.43.1 共用 [optional-sources.json](./manifests/optional-sources.json) 的來源管理；檔名保留不變。Hallmark 固定 commit `407fa689f4a276f2fd389208d271d0fef08f5058`；Codync 各平台 release archive 同時固定 SHA256。操作與資料位置見[獨立安裝指南](./docs/optional-integrations.md)。
+Hallmark 2.0.0、Codync 2.43.1 與 Graphify 0.9.127 的來源均記錄在 [optional-sources.json](./manifests/optional-sources.json)。Graphify 的 CLI 和兩個平台的 skill 來自同一個固定 commit。操作與資料位置見[獨立安裝指南](./docs/optional-integrations.md)。
 
 | 來源 | 固定版本／citation | 用途 |
 |---|---|---|

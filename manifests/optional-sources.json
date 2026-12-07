@@ -1,6 +1,15 @@
 {
   "schema_version": 1,
   "packages": {
+    "graphify": {
+      "kind": "cli-and-skill",
+      "version": "0.9.127",
+      "repository": "https://github.com/Graphify-Labs/graphify.git",
+      "commit": "da1245e367935c31d41d6ec99d9d9b6f6f213134",
+      "license": "Apache-2.0",
+      "license_files": ["LICENSE", "LICENSE-MIT", "NOTICE"],
+      "documentation": "docs/optional-integrations.md"
+    },
     "hallmark": {
       "kind": "skill",
       "version": "2.0.0",

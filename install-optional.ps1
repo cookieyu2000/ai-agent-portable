@@ -1,7 +1,7 @@
 # Pinned optional packages, with dry-run as the default. Python 3.10+ required.
 [CmdletBinding()]
 param(
-    [ValidateSet('hallmark','codync','all')][string]$Package = 'all',
+    [ValidateSet('hallmark','codync','graphify','all')][string]$Package = 'all',
     [ValidateSet('codex','claude','both')][string]$Target = 'codex',
     [switch]$Apply,
     [switch]$DryRun,
@@ -9,7 +9,10 @@ param(
     [string]$RuntimeRoot,
     [string]$CodexHome,
     [string]$ClaudeHome,
-    [string]$Manifest
+    [string]$Manifest,
+    [string]$GraphifySource,
+    [string]$GraphifyPython,
+    [string]$BinDir
 )
 $ErrorActionPreference = 'Stop'
 $scriptRoot = Split-Path -Parent $MyInvocation.MyCommand.Path
@@ -38,7 +41,8 @@ if ($Apply) { $pythonArguments += '--apply' }
 if ($DryRun) { $pythonArguments += '--dry-run' }
 foreach ($setting in @(
     @('--source-root', $SourceRoot), @('--runtime-root', $RuntimeRoot),
-    @('--codex-home', $CodexHome), @('--claude-home', $ClaudeHome), @('--manifest', $Manifest)
+    @('--codex-home', $CodexHome), @('--claude-home', $ClaudeHome), @('--manifest', $Manifest),
+    @('--graphify-source', $GraphifySource), @('--graphify-python', $GraphifyPython), @('--bin-dir', $BinDir)
 )) {
     if ($setting[1]) { $pythonArguments += @($setting[0], $setting[1]) }
 }

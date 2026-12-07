@@ -1,4 +1,4 @@
-# Hallmark 獨立安裝與 Codync 遠端辦公工具
+# Hallmark、Graphify 與 Codync 的獨立安裝
 
 **Hallmark 已納入預設完整安裝**：`install-codex.sh`／`install-claude.sh` 各安裝
 445 個 portable skills，包含 NVIDIA 417 與通用基線 28；Hallmark 是其中 1 個。
@@ -9,6 +9,7 @@
 | 套件 | 固定版本 | 安裝結果 | 下一步 |
 |---|---|---|---|
 | Hallmark | 2.0.0，固定 Git SHA | 預設完整安裝包含；亦可獨立複製完整 skill、references、scripts 與授權到選定 agent | [設計與瀏覽器驗證](hallmark.md) |
+| Graphify | 0.9.127，固定 Git SHA | 在獨立 Python 環境安裝 CLI，將各平台的 skill 與 references 安裝到選定 agent | [建立與查詢圖譜](#graphify) |
 | Codync | 2.43.1，固定 release 與 SHA256 | 將 host binary 與授權放到獨立版本目錄 | [手機配對、進度與排程](codync.md) |
 
 來源、版本、平台與下載 checksum 由
@@ -38,10 +39,40 @@
 ./install-optional.sh --package hallmark --target codex --apply
 ```
 
-需要兩項時可使用 `--package all`；這個獨立入口的 `all` 指 Hallmark 與 Codync，
-不等於安裝完整 445 個 skills，也不會自動啟動 Codync。
-Hallmark 支援 `--target codex|claude|both`；Codync host 每個使用者安裝一份，
-不因 target=both 啟動兩個服務。
+`--package all` 會安裝表中的三個套件，需要一個符合 Graphify 要求的 Python。
+Hallmark 和 Graphify 依 `--target codex|claude|both` 安裝技能。Graphify CLI 和 Codync host 各自共用一份。
+
+## Graphify
+
+準備 Git 與包含 `venv`、`ensurepip` 的 Python 3.11.5 至 3.14。安裝器會以固定 commit 建置
+`graphifyy`，由 pip 在獨立環境解析依賴。預設沿用執行安裝器的 Python，系統預設版本較舊時
+可指定另一個直譯器。下例使用 `python3.13`。
+
+```bash
+./install-optional.sh --package graphify --target both --graphify-python python3.13 --dry-run
+./install-optional.sh --package graphify --target both --graphify-python python3.13 --apply
+graphify --version
+```
+
+初次安裝會抓取固定來源。已有相同 commit 的乾淨 checkout 時，可在預覽與安裝指令加上
+`--graphify-source ../graphify`。CLI 預設放在 `~/.local/bin`，請讓啟動 agent 的環境能從
+`PATH` 找到它，或以 `--bin-dir` 指向既有的使用者命令目錄。
+
+若同機也有 `uv`，上游 Bash skill 的第一步會優先嘗試 `uv tool run --from graphifyy`。
+需要確保整個工作階段都使用此版本時，在呼叫 skill 時指定使用安裝器建立的 venv 裡的
+`bin/python`，略過 skill 的 Python 偵測與安裝步驟。安裝時採用的 commit 可在
+[來源 manifest](../manifests/optional-sources.json) 查到。
+
+開啟新的 Claude Code 工作階段，輸入 `/graphify .`；Codex 輸入 `$graphify .`。
+Graphify 會在專案產生 `graphify-out/`。純程式碼可直接在專案目錄離線驗證，例如：
+
+```bash
+graphify extract . --code-only --no-cluster
+graphify callers my_function   # 換成專案中被呼叫的函式名稱
+```
+
+這個入口提供 CLI、平台專用技能與授權檔。需要個別專案的 hooks 或 MCP 時，可參閱
+[該版本的上游說明](https://github.com/Graphify-Labs/graphify/blob/da1245e367935c31d41d6ec99d9d9b6f6f213134/README.md#install)。
 
 ## Windows PowerShell
 
@@ -54,6 +85,23 @@ Windows Git Bash 的完整安裝已包含 Hallmark。原生 PowerShell 的 NVIDI
 ```
 
 要同時裝到兩個 agent，使用 `-Target Both`。
+Graphify 使用同一個 PowerShell 入口，有需要時以 `-GraphifyPython` 指定符合版本的 `python.exe`。
+
+```powershell
+.\install-optional.ps1 -Package Graphify -Target Both
+.\install-optional.ps1 -Package Graphify -Target Both -Apply
+```
+
+Windows 原生 skill 也會尋找可匯入 `graphify` 的 Python。首次使用時可在同一個
+PowerShell 視窗啟用該固定版本的環境，再啟動 agent。
+
+```powershell
+$pin = (Get-Content .\manifests\optional-sources.json -Raw | ConvertFrom-Json).packages.graphify.commit
+$venv = Join-Path $HOME ".local/share/ai-agent-portable/runtimes/graphify/$pin"
+$env:Path = "$(Join-Path $venv 'Scripts');$env:Path"
+python -c "import graphify"
+```
+
 Codync 2.43.1 的獨立 host release 只有 Linux／macOS，Windows host 隨上游桌面版
 發佈。因此原生 Windows 選 `Codync` 或 `All` 會在安裝前拒絕，不會只完成一半；
 請使用 [Codync 官方桌面版](https://github.com/leepokai/Codync/releases/tag/v2.43.1)，
@@ -66,6 +114,9 @@ Codync 2.43.1 的獨立 host release 只有 Linux／macOS，Windows host 隨上�
 | 固定來源 checkout | `~/src/ai-agent-sources/<package>-<完整 SHA>/` |
 | Codex Hallmark | `<CODEX_HOME>/skills/hallmark/`，未設定時用 `~/.codex/` |
 | Claude Hallmark | `<CLAUDE_CONFIG_DIR>/skills/hallmark/`，未設定時用 `~/.claude/` |
+| Graphify skill | `<CODEX_HOME>/skills/graphify/` 或 `<CLAUDE_CONFIG_DIR>/skills/graphify/` |
+| Graphify venv | `~/.local/share/ai-agent-portable/runtimes/graphify/<完整 SHA>/` |
+| Graphify CLI | `~/.local/bin/graphify`（Windows 為 `graphify.exe`） |
 | Codync binary | `~/.local/share/ai-agent-portable/runtimes/codync/2.43.1/codync-host` |
 | Codync 啟用後的私人資料 | 由 Codync 管理，通常在 `~/.codync/`；不放入此 repository |
 
@@ -81,8 +132,6 @@ PowerShell 對應 `-SourceRoot`／`-RuntimeRoot`／`-CodexHome`／`-ClaudeHome`�
 
 ## 其他先前評估的項目
 
-Graphify、HyperFrames、ai-memory 仍是先前評估的候選項目，**目前沒有安裝器實作，
-也不包含在 `--package all`**。先前本頁列出的這三項安裝指令沒有對應檔案，
-已更正為上面可執行的 Hallmark／Codync 流程。未新增其他 memory service 或 T3 Code。
+HyperFrames 和 ai-memory 仍在候選清單中。
 
 各套件的來源與授權見 [THIRD_PARTY.md](../THIRD_PARTY.md)。
